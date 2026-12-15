@@ -16,4 +16,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: LunaHook-x64-win10
-          path: src/NativeImpl/LunaHook/build/x64_win10_2/**/*.dll
+          path: src/NativeImpl/LunaHook/builds/Release_win10/*.dll
