@@ -6,6 +6,9 @@ namespace
 {
     auto idxDescriptor = 2;
     auto idxEntrypoint = 3;
+    // Eden "standard" Windows builds are produced with MinGW (GCC), whose
+    // EmitX64::RegisterBlock has different machine code from the MSVC builds.
+    bool eden_mingw_build = false;
 
     uintptr_t getRegisterBlock()
     {
@@ -140,6 +143,33 @@ namespace
             addr = reverseFindBytes(ff, sizeof(ff), RegisterBlock - 0x40, RegisterBlock, 0, true);
             if (addr)
                 return addr;
+        }
+
+        // Eden-Windows-<hash>-amd64-gcc-standard (MinGW build, used for the
+        // nightly "Standard" package).  GCC passes the hidden return buffer in
+        // rcx, so 'this' is in rdx, while the descriptor/entrypoint still arrive
+        // in r8/r9 just like the MSVC builds.
+        BYTE sig7[] = {
+            0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+            0x56, 0x57, 0x55, 0x53,
+            0x48, 0x83, 0xEC, XX,
+            0x4D, 0x89, 0xCE,             // mov r14, r9
+            0x4C, 0x89, 0xC3,             // mov rbx, r8
+            0x48, 0x89, 0xD7,             // mov rdi, rdx
+            0x48, 0x89, 0xCE,             // mov rsi, rcx
+            0x4C, 0x8B, 0xBC, 0x24, XX4,  // mov r15, [rsp + size]
+            0x48, 0x8B, 0x02,             // mov rax, [rdx]
+            0x48, 0x8D, 0x4C, 0x24, XX,   // lea rcx, [rsp + tmp]
+            0xFF, 0x50, 0x18              // call qword ptr [rax + 0x18]
+        };
+        RegisterBlock = MemDbg::findBytes(sig7, sizeof(sig7), processStartAddress, processStopAddress);
+        if (RegisterBlock)
+        {
+            // The pattern starts at the function prologue, and MinGW pads with
+            // 'cc 0f 1f 80 00 00 00 00' which findEnclosingAlignedFunction does
+            // not recognise as a boundary, so use the address as-is.
+            eden_mingw_build = true;
+            return RegisterBlock;
         }
         return 0;
     }
@@ -383,9 +413,16 @@ bool yuzu::attach_function1()
     auto RegisterBlock = getRegisterBlock();
     if (!RegisterBlock)
         return false;
+    // MinGW builds use the same ASLR'd guest address layout as Eden v0.0.4 rc2+,
+    // but the binary patterns used to set this flag are MSVC-specific.
+    if (eden_mingw_build)
+        isedenv0_0_4_rc2_above = true;
     yuzu_load_functions(emfunctionhooks);
     JIT_Keeper<NSGameInfoC>::CreateStatic(NS_CheckEmAddrHOOKable);
-    if (!LOG_INFO())
+    // LOG_INFO is also pattern based on the MSVC logger.  On MinGW builds it
+    // cannot be located; keep hooking anyway (the per-game hook list falls back
+    // to matching by address only when the game id is unknown).
+    if (!LOG_INFO() && !eden_mingw_build)
         return false;
     HookParam hp;
     hp.address = RegisterBlock;

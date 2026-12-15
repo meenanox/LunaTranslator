@@ -1,0 +1,19 @@
+name: build-hook
+
+on:
+  workflow_dispatch:
+
+jobs:
+  hook:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build LunaHook (x64, win10)
+        run: python src/scripts/build_lunatranslator.py hook x64 win10 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LunaHook-x64-win10
+          path: src/NativeImpl/LunaHook/build/x64_win10_2/**/*.dll
